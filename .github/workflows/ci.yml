@@ -1,0 +1,85 @@
+name: 插件构建与合规检查
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-wheel:
+    name: 构建 wheel 与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出插件源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 配置 Node.js（前端可选）
+        if: hashFiles('frontend/package.json') != ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+
+      - name: 构建插件前端产物（若存在 build 脚本）
+        if: hashFiles('frontend/build.mjs') != ''
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          elif [ -f package.json ]; then
+            npm install --no-audit --no-fund
+          fi
+          node build.mjs
+
+      - name: 配置 uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.12.3"
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: 运行插件基础单测与风格检查
+        run: |
+          uv run --with pytest --with pytest-asyncio --with ruff ruff check src tests
+          uv run --with pytest --with pytest-asyncio --with ruff ruff format --check src tests
+          uv run --with pytest --with pytest-asyncio pytest -v
+
+      - name: 构建二进制 wheel 产物
+        run: uv build --wheel --out-dir dist
+
+      - name: 上传 wheel 产物供合规作业验收
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plugin-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  compliance:
+    name: 宿主插件合规验收
+    needs: build-wheel
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-reusable.yml@dev
+    with:
+      wheel_artifact_name: plugin-wheel
+      host_repository: AUTO-MAS-Project/AUTO-MAS
+      host_ref: dev
+      candidate_origin: community
+      # 首次迁移存量仓建议先保持 shadow 观察；确认 0 误报后可切换为 enforce-new 或 enforce-strict
+      enforcement: shadow
+      verify_uv: "true"
+      release_mode: true
