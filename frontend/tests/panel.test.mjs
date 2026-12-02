@@ -68,3 +68,20 @@ test('failed save keeps edits; host refresh resets stale edits', async t => {
   await page.button().props.onClick()
   assert.equal(commits, 1)
 })
+
+test('failed save remains retryable after the host echoes its in-memory draft', async t => {
+  let commits = 0
+  const page = mount(t, async changes => {
+    commits++
+    page.panel.values.value.general.project_label = changes[0].value
+    await vue.nextTick()
+    return { ok: commits > 1 }
+  })
+  page.input().props['onUpdate:value']('Retry me')
+  await page.button().props.onClick()
+  assert.equal(page.input().props.value, 'Retry me')
+  assert.equal(page.button().props.disabled, false)
+  await page.button().props.onClick()
+  assert.equal(commits, 2)
+  assert.equal(page.button().props.disabled, true)
+})

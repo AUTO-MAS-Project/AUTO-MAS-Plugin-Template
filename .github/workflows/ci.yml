@@ -19,19 +19,16 @@ jobs:
     uses: ./.github/workflows/build-wheel.yml
     with:
       # 在第一个配套发行版可用前，用包含 v2 面板和 WS 中继的确切源码提交。
-      host_ref: a3135b5cd48455eadffb9bb3bf260579a36c71a8
+      host_ref: 1892e6cc0e6c11607f0517e7bec0b655a830b26b
       artifact_name: plugin-wheel
 
   compliance:
     name: 宿主插件合规验收
     needs: build-wheel
-    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-reusable.yml@dev
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@ce3f80d7c5b34a903bec49cfd9683c594802379a
     with:
       wheel_artifact_name: plugin-wheel
-      host_repository: AUTO-MAS-Project/AUTO-MAS
-      host_ref: a3135b5cd48455eadffb9bb3bf260579a36c71a8
-      candidate_origin: community
+      host_sha: 1892e6cc0e6c11607f0517e7bec0b655a830b26b
       enforcement: shadow
-      verify_uv: "true"
       # 源码使用宿主开发版本口径；发行必须使用实际版本（release.yml）。
       release_mode: false

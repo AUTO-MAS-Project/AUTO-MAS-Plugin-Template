@@ -24,7 +24,9 @@ export default defineComponent({
     )
     watch(
       [() => props.panel.configRevision.value, () => general.value.enabled, () => general.value.project_label],
-      () => {
+      ([revision], previous) => {
+        // 保存请求前宿主会先回显内存草稿；同一 revision 的回显不是持久化成功。
+        if (previous?.[0] === revision && (saving.value || dirty.value)) return
         enabled.value = savedEnabled.value = Boolean(general.value.enabled)
         projectLabel.value = savedProjectLabel.value = String(general.value.project_label ?? '')
         feedback.value = ''
