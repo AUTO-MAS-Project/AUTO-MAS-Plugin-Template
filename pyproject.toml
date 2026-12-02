@@ -11,7 +11,8 @@ requires-python = ">=3.12"
 license = "AGPL-3.0-or-later"
 keywords = ["auto-mas-plugin", "auto-mas-id:my_plugin"]
 dependencies = [
-    "auto-mas-core>=5.10.0b1,<6",
+    "auto-mas-core>=5.10.0b2,<6",
+    "pydantic>=2,<3",
 ]
 
 [project.urls]
@@ -28,6 +29,7 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/my_plugin"]
+artifacts = ["src/my_plugin/ui/main.js", "src/my_plugin/ui/main.css"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
