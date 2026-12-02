@@ -29,6 +29,6 @@ jobs:
     with:
       wheel_artifact_name: plugin-wheel
       host_sha: 1892e6cc0e6c11607f0517e7bec0b655a830b26b
-      enforcement: shadow
+      enforcement: enforce-strict
       # 源码使用宿主开发版本口径；发行必须使用实际版本（release.yml）。
       release_mode: false
