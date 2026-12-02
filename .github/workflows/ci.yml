@@ -25,7 +25,7 @@ jobs:
   compliance:
     name: 宿主插件合规验收
     needs: build-wheel
-    uses: youngslin/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@ae978ad38c533c73bf4e4879da736f891252e34a
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@793dc74b70c6f4cbe1f48af8c90f7b6086169100
     with:
       wheel_artifact_name: plugin-wheel
       host_sha: 1892e6cc0e6c11607f0517e7bec0b655a830b26b

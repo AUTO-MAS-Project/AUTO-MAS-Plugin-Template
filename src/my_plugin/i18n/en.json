@@ -5,5 +5,6 @@
   "plugins.my_plugin.ui.save": "Save settings",
   "plugins.my_plugin.ui.saved": "Saved",
   "plugins.my_plugin.ui.readonly": "Read-only",
-  "plugins.my_plugin.ui.saveFailed": "Could not save settings"
+  "plugins.my_plugin.ui.saveFailed": "Could not save settings",
+  "plugins.my_plugin.ui.discardOnLeave": "Could not save or clear the host draft. Choose Discard changes if you leave this page."
 }

@@ -1,4 +1,4 @@
-import type { PluginPanelContext } from '@auto-mas/host'
+import type { PluginPanelChange, PluginPanelContext } from '@auto-mas/host'
 import { SectionCard, SwitchTile } from '@auto-mas/ui'
 import { Button, FormItem, Input } from 'ant-design-vue'
 import { computed, defineComponent, h, ref, watch, type PropType } from 'vue'
@@ -39,15 +39,22 @@ export default defineComponent({
       saving.value = true
       feedback.value = ''
       const revision = props.panel.configRevision.value
-      const changes = []
+      const changes: PluginPanelChange[] = []
       if (enabled.value !== savedEnabled.value) {
         changes.push({ group: 'general', field: 'enabled', value: enabled.value })
       }
       if (projectLabel.value !== savedProjectLabel.value) {
         changes.push({ group: 'general', field: 'project_label', value: projectLabel.value })
       }
+      // 保存失败时，宿主仍可能留着这次请求写入的内存草稿。
+      const previous = changes.map(change => {
+        const value = general.value[change.field]
+        const fallback = change.field === 'enabled' ? savedEnabled.value : savedProjectLabel.value
+        return { ...change, value: value === undefined ? fallback : value }
+      })
+      const failed = () => ({ ok: false as const, code: undefined, message: undefined })
       try {
-        const res = await props.panel.saveConfig(changes, 'commit')
+        const res = await props.panel.saveConfig(changes, 'commit').catch(failed)
         if (res.ok) {
           if (props.panel.configRevision.value === revision) {
             savedEnabled.value = enabled.value
@@ -55,11 +62,19 @@ export default defineComponent({
           }
           feedback.value = props.panel.t('plugins.my_plugin.ui.saved')
         } else if (props.panel.configRevision.value === revision) {
-          feedback.value = res.message || props.panel.t('plugins.my_plugin.ui.saveFailed')
-        }
-      } catch {
-        if (props.panel.configRevision.value === revision) {
-          feedback.value = props.panel.t('plugins.my_plugin.ui.saveFailed')
+          const rollback = !res.code || res.code === 'save_failed'
+            ? previous.filter((change, index) =>
+                !Object.is(change.value, changes[index].value) &&
+                Object.is(general.value[change.field], changes[index].value)
+              )
+            : []
+          const restored = !rollback.length ||
+            (await props.panel.saveConfig(rollback, 'draft').catch(failed)).ok
+          if (props.panel.configRevision.value === revision) {
+            feedback.value = restored
+              ? res.message || props.panel.t('plugins.my_plugin.ui.saveFailed')
+              : props.panel.t('plugins.my_plugin.ui.discardOnLeave')
+          }
         }
       } finally {
         saving.value = false

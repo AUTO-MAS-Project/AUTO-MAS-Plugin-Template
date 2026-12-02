@@ -30,6 +30,7 @@ function mount(t, saveConfig) {
     button: () => card().children.actions(),
     input: () => card().children.default()[1].children.default(),
     toggle: () => card().children.default()[0],
+    status: () => card().children.default()[2]?.children,
   }
 }
 
@@ -71,11 +72,11 @@ test('failed save keeps edits; host refresh resets stale edits', async t => {
 
 test('failed save remains retryable after the host echoes its in-memory draft', async t => {
   let commits = 0
-  const page = mount(t, async changes => {
-    commits++
+  const page = mount(t, async (changes, phase) => {
+    if (phase === 'commit') commits++
     page.panel.values.value.general.project_label = changes[0].value
     await vue.nextTick()
-    return { ok: commits > 1 }
+    return { ok: phase === 'draft' || commits > 1 }
   })
   page.input().props['onUpdate:value']('Retry me')
   await page.button().props.onClick()
@@ -84,4 +85,63 @@ test('failed save remains retryable after the host echoes its in-memory draft', 
   await page.button().props.onClick()
   assert.equal(commits, 2)
   assert.equal(page.button().props.disabled, true)
+})
+
+test('reverting a failed edit cannot save it through the host leave dialog', async t => {
+  const submitted = []
+  const page = mount(t, async (changes, phase) => {
+    submitted.push([phase, JSON.parse(JSON.stringify(changes))])
+    for (const change of changes) {
+      page.panel.values.value[change.group][change.field] = change.value
+    }
+    await vue.nextTick()
+    return phase === 'commit' ? { ok: false } : { ok: true }
+  })
+  // Another host field already has an independent unsaved edit.
+  page.panel.values.value.general.enabled = false
+  await vue.nextTick()
+
+  page.input().props['onUpdate:value']('Do not keep')
+  await page.button().props.onClick()
+  assert.equal(page.input().props.value, 'Do not keep')
+  assert.equal(page.button().props.disabled, false)
+  page.input().props['onUpdate:value']('Initial')
+  assert.equal(page.button().props.disabled, true)
+  assert.deepEqual(submitted, [
+    ['commit', [{ group: 'general', field: 'project_label', value: 'Do not keep' }]],
+    ['draft', [{ group: 'general', field: 'project_label', value: 'Initial' }]],
+  ])
+  // Save-and-leave computes its patch from the host draft, not the plugin's input.
+  const baseline = { enabled: true, project_label: 'Initial' }
+  const leavePatch = Object.fromEntries(Object.entries(page.panel.values.value.general)
+    .filter(([field, value]) => value !== baseline[field]))
+  assert.deepEqual(leavePatch, { enabled: false })
+})
+
+test('failed save does not restore over a newer host value', async t => {
+  const phases = []
+  const page = mount(t, async (_changes, phase) => {
+    phases.push(phase)
+    page.panel.values.value.general.project_label = 'Newer host value'
+    await vue.nextTick()
+    return { ok: false }
+  })
+  page.input().props['onUpdate:value']('Candidate')
+  await page.button().props.onClick()
+  assert.deepEqual(phases, ['commit'])
+  assert.equal(page.panel.values.value.general.project_label, 'Newer host value')
+  assert.equal(page.button().props.disabled, false)
+})
+
+test('rejected draft cleanup warns not to save when leaving', async t => {
+  const page = mount(t, async (changes, phase) => {
+    if (phase === 'commit') {
+      page.panel.values.value.general.project_label = changes[0].value
+      await vue.nextTick()
+    }
+    return { ok: false }
+  })
+  page.input().props['onUpdate:value']('Candidate')
+  await page.button().props.onClick()
+  assert.equal(page.status(), 'plugins.my_plugin.ui.discardOnLeave')
 })
