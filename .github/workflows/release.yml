@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: plugin-release-${{ github.ref }}
@@ -15,48 +15,11 @@ concurrency:
 
 jobs:
   build-wheel:
-    name: 构建发布 wheel
-    runs-on: ubuntu-latest
-    steps:
-      - name: 检出插件源码
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: 配置 Node.js（前端可选）
-        if: hashFiles('frontend/package.json') != ''
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: "22"
-
-      - name: 构建插件前端产物（若存在 build 脚本）
-        if: hashFiles('frontend/build.mjs') != ''
-        working-directory: frontend
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          elif [ -f package.json ]; then
-            npm install --no-audit --no-fund
-          fi
-          node build.mjs
-
-      - name: 配置 uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          version: "0.12.3"
-          python-version: "3.12"
-          enable-cache: true
-
-      - name: 构建发布 wheel 产物
-        run: uv build --wheel --out-dir dist
-
-      - name: 上传发布 wheel 产物
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-wheel
-          path: dist/*.whl
-          if-no-files-found: error
-          retention-days: 7
+    uses: ./.github/workflows/build-wheel.yml
+    with:
+      # 不用 dev 代替发布基线：该标签未发布时，流程必须失败而不是发布插件。
+      host_ref: v5.10.0-beta.2
+      artifact_name: release-wheel
 
   compliance:
     name: 发布前严格合规验收
@@ -67,13 +30,15 @@ jobs:
     with:
       wheel_artifact_name: release-wheel
       host_repository: AUTO-MAS-Project/AUTO-MAS
-      host_ref: dev
+      host_ref: v5.10.0-beta.2
       candidate_origin: community
       enforcement: enforce-new
       verify_uv: "true"
       release_mode: true
 
   publish-release:
+    permissions:
+      contents: write
     name: 创建 GitHub Release 并附 wheel
     needs:
       - build-wheel
