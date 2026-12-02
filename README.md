@@ -21,7 +21,7 @@
    - 如仅需纯声明式配置页，可删除 `frontend/` 与 `src/<pkg>/ui/`；
    - 如需自定义面板，编辑 `frontend/src/`，在 `frontend/` 下执行 `npm ci` 和 `npm run build` 后再构建 wheel（不要直接编辑生成的 JS/CSS），自定义控件按 `@auto-mas/controls` 的 `createCustomControl` 接入。
 4. **接入 CI/CD**：
-   - PR 流水线（`.github/workflows/ci.yml`）：自动构建 `.whl` 上传 artifact，使用固定宿主源码和其锁定的依赖对同一份 wheel 执行 Windows 冒烟，再调用 `AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml` 执行零执行静态扫描和隔离 wheel 验收（Windows 与 Linux 各一项）（`enforce-strict`，按固定宿主源码的开发版 SDK 阻断不合规 wheel；源码检查通过不等于已发布宿主可用）。
+   - PR 流水线（`.github/workflows/ci.yml`）：自动构建 `.whl` 上传 artifact，使用固定宿主源码和其锁定的依赖对同一份 wheel 执行 Windows 冒烟，再调用 `AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml` 执行零执行静态扫描和隔离 wheel 验收（PR 仅显示一条 Windows 合规作业，发版仍走原双平台工作流）（`shadow`，完整执行现有规则、汇总诊断但暂不拦 PR；源码检查通过不等于已发布宿主可用）。
    - 发版流水线（`.github/workflows/release.yml`）：推送与 wheel 版本一致的 `v*` 标签（例如 `v0.1.0`）后先构建 `.whl` 并通过严格合规验收（`enforce-new` + `release_mode: true`），再自动创建 GitHub Release 并附带 `.whl` 产物。
 
 ## 本地联调与验收
