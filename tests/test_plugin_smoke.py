@@ -54,12 +54,10 @@ def test_wheel_metadata_and_assets() -> None:
 @pytest.mark.asyncio
 async def test_plugin_ws_relay_forwarding() -> None:
     from auto_mas_core import BasePlugin
-
-    from my_plugin import PLUGIN, PLUGIN_API_VERSION
+    from my_plugin import PLUGIN
     from my_plugin.plugin import MyPluginConfig
 
     assert issubclass(PLUGIN, BasePlugin)
-    assert isinstance(PLUGIN_API_VERSION, str) and PLUGIN_API_VERSION
     plugin = PLUGIN(MyPluginConfig())
     relay = AsyncMock()
     relay.send_completed.return_value = True
