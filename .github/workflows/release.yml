@@ -14,26 +14,45 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-release-host:
+    name: 解析宿主发行标签
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AUTO-MAS-Project/AUTO-MAS
+          # 该发行标签未发布时，检出失败并阻断下游作业。
+          ref: refs/tags/v5.10.0-beta.2
+          persist-credentials: false
+
+      - name: 记录发行宿主提交
+        id: commit
+        shell: bash
+        run: |
+          sha=$(git rev-parse --verify 'HEAD^{commit}')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   build-wheel:
+    needs: resolve-release-host
     uses: ./.github/workflows/build-wheel.yml
     with:
-      # 不用 dev 代替发布基线：该标签未发布时，流程必须失败而不是发布插件。
-      host_ref: v5.10.0-beta.2
+      host_ref: ${{ needs.resolve-release-host.outputs.sha }}
       artifact_name: release-wheel
 
   compliance:
+    # 作者发布前自检。市场维护方按固定规则和实际发行 wheel 的 SHA-256 复跑并签发证据。
     name: 发布前严格合规验收
-    needs: build-wheel
+    needs: [resolve-release-host, build-wheel]
     permissions:
       contents: read
-    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-reusable.yml@dev
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@2ee887e539f6c434636da1567013d8b9b4a376b6
     with:
       wheel_artifact_name: release-wheel
-      host_repository: AUTO-MAS-Project/AUTO-MAS
-      host_ref: v5.10.0-beta.2
-      candidate_origin: community
+      expected_wheels: 1
+      host_sha: ${{ needs.resolve-release-host.outputs.sha }}
       enforcement: enforce-new
-      verify_uv: "true"
       release_mode: true
 
   publish-release:
@@ -41,6 +60,7 @@ jobs:
       contents: write
     name: 创建 GitHub Release 并附 wheel
     needs:
+      - resolve-release-host
       - build-wheel
       - compliance
     if: startsWith(github.ref, 'refs/tags/v')
@@ -51,6 +71,71 @@ jobs:
         with:
           name: release-wheel
           path: dist
+
+      - name: 下载本次运行的分平台合规报告
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: plugin-compliance-*
+          path: compliance-reports
+          merge-multiple: false
+
+      # 比对用于防止发错包，发行版客户端只做版本、环境完整性、撤包和交接核验。
+      - name: 核对待发布 wheel 与两份报告的 SHA-256
+        env:
+          RELEASE_HOST_SHA: ${{ needs.resolve-release-host.outputs.sha }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          [wheel] = Path("dist").glob("*.whl")
+          with wheel.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+
+          max_attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+          reports_root = Path("compliance-reports")
+          for runner in ("ubuntu-latest", "windows-latest"):
+              pattern = re.compile(rf"^plugin-compliance-{re.escape(runner)}-(\d+)$")
+              candidates = []
+              for entry in reports_root.iterdir() if reports_root.is_dir() else ():
+                  if not entry.is_dir():
+                      continue
+                  match = pattern.fullmatch(entry.name)
+                  if match and int(match.group(1)) <= max_attempt:
+                      candidates.append((int(match.group(1)), entry))
+              if not candidates:
+                  raise SystemExit(
+                      f"未找到 {runner} 在 attempt <= {max_attempt} 内的合规报告产物"
+                  )
+              _, latest_dir = max(candidates, key=lambda item: item[0])
+              artifact = latest_dir.name
+              path = latest_dir / "plugin-compliance.json"
+              if not path.is_file():
+                  raise SystemExit(f"{artifact} 缺少 plugin-compliance.json")
+              report = json.loads(path.read_text(encoding="utf-8"))
+              if (
+                  report["host_commit"] != os.environ["RELEASE_HOST_SHA"]
+                  or report["enforcement_mode"] != "enforce-new"
+                  or report["blocked"] is not False
+                  or report["tool_error"] is not False
+                  or report["stage_status"]["install"] != "PASS"
+                  or report["skipped_wheels"]
+              ):
+                  raise SystemExit(f"{artifact} 缺少成功的发行宿主 wheel 安装验收")
+
+              [candidate] = report["provenance"]
+              if (
+                  Path(candidate["path"]).name != wheel.name
+                  or candidate["wheel_sha256"] != digest
+              ):
+                  raise SystemExit(f"{artifact} 中的 wheel 文件名或 SHA-256 与待发布文件不符")
+
+          print(f"{wheel.name} sha256={digest}")
+          PY
 
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
