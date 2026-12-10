@@ -72,10 +72,10 @@ jobs:
           name: release-wheel
           path: dist
 
-      - name: 下载本次验收的分平台报告
+      - name: 下载本次运行的分平台合规报告
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: plugin-compliance-*-${{ github.run_attempt }}
+          pattern: plugin-compliance-*
           path: compliance-reports
           merge-multiple: false
 
@@ -89,16 +89,33 @@ jobs:
           import hashlib
           import json
           import os
+          import re
           from pathlib import Path
 
           [wheel] = Path("dist").glob("*.whl")
           with wheel.open("rb") as stream:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
 
-          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+          max_attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
+          reports_root = Path("compliance-reports")
           for runner in ("ubuntu-latest", "windows-latest"):
-              artifact = f"plugin-compliance-{runner}-{attempt}"
-              path = Path("compliance-reports", artifact, "plugin-compliance.json")
+              pattern = re.compile(rf"^plugin-compliance-{re.escape(runner)}-(\d+)$")
+              candidates = []
+              for entry in reports_root.iterdir() if reports_root.is_dir() else ():
+                  if not entry.is_dir():
+                      continue
+                  match = pattern.fullmatch(entry.name)
+                  if match and int(match.group(1)) <= max_attempt:
+                      candidates.append((int(match.group(1)), entry))
+              if not candidates:
+                  raise SystemExit(
+                      f"未找到 {runner} 在 attempt <= {max_attempt} 内的合规报告产物"
+                  )
+              _, latest_dir = max(candidates, key=lambda item: item[0])
+              artifact = latest_dir.name
+              path = latest_dir / "plugin-compliance.json"
+              if not path.is_file():
+                  raise SystemExit(f"{artifact} 缺少 plugin-compliance.json")
               report = json.loads(path.read_text(encoding="utf-8"))
               if (
                   report["host_commit"] != os.environ["RELEASE_HOST_SHA"]

@@ -54,6 +54,7 @@ def test_wheel_metadata_and_assets() -> None:
 @pytest.mark.asyncio
 async def test_plugin_ws_relay_forwarding() -> None:
     from auto_mas_core import BasePlugin
+
     from my_plugin import PLUGIN
     from my_plugin.plugin import MyPluginConfig
 
