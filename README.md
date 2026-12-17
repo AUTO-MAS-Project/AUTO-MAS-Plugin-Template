@@ -59,6 +59,14 @@
 - 发行版客户端始终不核验合规报告，只做版本、环境完整性、撤包和交接核验。合规把关在市场收录和开发 / CI 阶段完成。
 - 市场拒收含自编译原生二进制（如 `.exe`、`.dll`、`.pyd`、`.so`）或加壳、混淆代码的社区插件。官方插件和维护者显式白名单列出的插件可例外。
 
+## 在 AUTO-MAS 组织内创建插件仓库
+
+使用 **Use this template** 创建公开仓库。名称采用 `auto-mas-plugin-<类别>-<名称>`，类别为 `game`、`script`、`tool` 或 `suite`，例如 `auto-mas-plugin-tool-example`。仓库名称和 PyPI 发行名分别管理。
+
+建仓时，`.github/workflows/init.yml` 向[仓库管理工作流](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager/actions/workflows/initialize.yml)提交当前仓库 ID。组织管理员需事先配置[初始化凭据](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager#组织维护者配置)。在管理端核对结果，以插件仓库变量 `REPOSITORY_INITIALIZED=true` 为准。创建后 24 小时内可在默认分支手动运行 `init.yml` 重试。组织外仓库、存量仓库无需复制或运行此工作流。
+
+初始化会关闭 Issues、Wiki、Projects 和 Discussions，只允许 Squash，合并后删除来源分支。已初始化的插件跳过下文手动写入两个 ID 的步骤，直接核对 `pypi` 环境并配置 PyPI 可信发布者。
+
 ## 快速启用清单（新建插件或存量迁移）
 
 1. **替换插件标识**：全局替换 `my_plugin`（导入名与 `auto-mas-id`）、`auto-mas-my-plugin`（PyPI 分发名）和 `MyPlugin`（插件类名）。
@@ -66,7 +74,7 @@
 3. **调整 UI 方案**：
    - 如仅需纯声明式配置页，可删除 `frontend/` 与 `src/<pkg>/ui/`；
    - 如需自定义面板，编辑 `frontend/src/`，在 `frontend/` 下执行 `npm ci` 和 `npm run build` 后再构建 wheel（不要直接编辑生成的 JS/CSS），自定义控件按 `@auto-mas/controls` 的 `createCustomControl` 接入。
-4. **接入构建和发布**。使用模板生成的三个本地工作流。迁移存量仓库时一起复制下表文件，移除旧的重复标签触发器，保留插件自己的测试。无需在工作流里填写自己的仓库名。
+4. **接入构建和发布**。使用以下三个构建与发布工作流。迁移存量仓库时一起复制下表文件，移除旧的重复标签触发器，保留插件自己的测试。无需在工作流里填写自己的仓库名。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -122,3 +130,7 @@ Push-Location $HostRoot
 uv run --no-sync python scripts/plugin_compliance_check.py $Wheel --mode pr-ci --candidate-origin community --enforcement shadow --select-platform-wheels --install-deps --expected-wheels 1 --require-non-empty --json
 Pop-Location
 ```
+
+## 许可证
+
+[GNU Affero General Public License v3.0 或更高版本](LICENSE)（`AGPL-3.0-or-later`）。
