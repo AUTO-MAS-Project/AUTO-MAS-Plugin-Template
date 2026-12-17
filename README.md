@@ -8,7 +8,7 @@
 - **调用边界与框架 WebSocket 转接**（`BASE-S05` ~ `BASE-S13`）：仅通过公开 SDK `auto_mas_core` 与宿主交互，使用 `self.ws_relay` 统一向界面发送带项目名、日期、正文与可选图片的完成/失败/报错通知，禁止私建 WebSocket 或直连宿主 `Publisher`。
 - **制品纯净度红线**（`BASE-S14`）：社区插件 wheel 禁止打包自编译原生二进制（`.exe`、`.dll`、`.pyd`、`.so`、`.dylib` 等）以及 PyArmor / JS Packer 等加壳、混淆代码；仅官方插件或市场维护者显式摘要白名单可豁免。
 - **原生 v2 UI 与统一样式契约**（`UI-S01` ~ `UI-S04`）：`panelApi: 2` 原生 Vue 模块，外部化 `globalThis.__AUTO_MAS_HOST__`，样式严格限定在 `@scope (.mas-plugin-root[data-plugin-id="<id>"])` 内，无 `iframe` 残留。
-- **开箱即用 CI/CD**：`.github/workflows/ci.yml` 与 `release.yml` 自动构建 `.whl` 并调用主程序可复用合规检查工作流（已固定到合入第三期合规与 `BASE-S14` 的宿主提交 `2ee887e53`），所有第三方 Action 均固定完整 40 位提交 SHA。
+- **开箱即用 CI/CD**：`.github/workflows/ci.yml` 与 `publish.yml` 自动构建 `.whl` 并调用主程序可复用合规检查工作流（已固定到合入第三期合规与 `BASE-S14` 的宿主提交 `2ee887e53`），所有第三方 Action 均固定完整 40 位提交 SHA。
 
 ## 官方文档与契约参考
 
@@ -36,8 +36,8 @@
 | 触发场景 | 触发条件 / 入口 | 执行档位与口径 | 是否阻断发布 / 收录 |
 | --- | --- | --- | --- |
 | **本地开发自检** | 开发者本地运行 `scripts/plugin_compliance_check.py`（或源码开发态开启 `AUTO_MAS_DEV_COMPLIANCE=1`） | 按需选 `shadow` / `enforce-new` / `enforce-strict`，支持 `--run-runtime` | 仅本地自查，报告标为 `dev_local_untrusted` |
-| **PR / 分支 CI** | `.github/workflows/ci.yml`（PR `opened`/`synchronize`/`reopened`、推送 `main`/`dev`、手动触发） | 固定宿主提交 `2ee887e53`，双平台（Windows/Linux）`shadow` + `release_mode: false` | 规则诊断仅上报不拦 PR；工具故障、构建失败或产物缺失仍阻断 |
-| **打标签发版** | `.github/workflows/release.yml`（推送 `v*` 标签或手动触发） | 解析真实宿主发行 tag 提交，双平台 `enforce-new` + `release_mode: true`，并核对待发布 `.whl` SHA-256 与两份报告一致 | **阻断 GitHub Release 创建**（作者侧防发错包自检） |
+| **PR / 分支 CI** | `.github/workflows/ci.yml`（PR `opened`/`synchronize`/`reopened`、推送 `main`/`master`/`dev`、手动触发） | 固定宿主提交 `2ee887e53`，双平台（Windows/Linux）`shadow` + `release_mode: false` | 规则诊断仅上报不拦 PR；工具故障、构建失败或产物缺失仍阻断 |
+| **发版与演练** | `.github/workflows/publish.yml`（推送 `v*` 标签或手动触发） | 正式发布解析宿主发行标签，双平台 `enforce-new` + `release_mode: true`，并核对待发布 `.whl` SHA-256 与两份报告一致 | 检查失败时阻断 PyPI 和 GitHub Release。手动运行仅演练 |
 | **市场收录复跑** | `AUTO-MAS-Plugin-Index` 定时刷新 / 发现候选 / 手动重建 | 市场维护方用固定宿主提交对 PyPI 实际 `.whl` 按 SHA-256 独立复跑并产出市场合规证据 | **最终市场准入兜底**（不直接信任作者 CI 报告；社区违反 `BASE-S14` 或不可豁免红线拒收） |
 | **发行版客户端** | 桌面端用户正常安装、启动、升级 | **永远不运行合规扫描或校验合规报告**；仅校验版本兼容、环境完整性（`METADATA`/`RECORD`）、撤包状态与更新交接 | 不做合规拦截 |
 
@@ -66,9 +66,33 @@
 3. **调整 UI 方案**：
    - 如仅需纯声明式配置页，可删除 `frontend/` 与 `src/<pkg>/ui/`；
    - 如需自定义面板，编辑 `frontend/src/`，在 `frontend/` 下执行 `npm ci` 和 `npm run build` 后再构建 wheel（不要直接编辑生成的 JS/CSS），自定义控件按 `@auto-mas/controls` 的 `createCustomControl` 接入。
-4. **接入 CI/CD**：
-   - PR 流水线（`.github/workflows/ci.yml`）构建并上传一个 wheel。Windows 安装后冒烟和 T04 预构建 wheel 检查使用同一个固定宿主提交。检查以 `shadow` 和源码口径（`release_mode: false`）在 Windows、Linux 上执行静态扫描和隔离安装。规则诊断随报告输出，工具故障或产物缺失仍会使检查失败。
-   - 发版流水线（`.github/workflows/release.yml`）在收到与 wheel 版本一致的 `v*` 标签后，先将实际宿主发行标签解析为完整提交 SHA。标签缺失时流程在构建前终止。Windows 安装后冒烟和 T04 预构建 wheel 检查复用这一宿主提交，合规检查使用 `enforce-new` 和 `release_mode: true`。发布前读取 Windows 和 Linux 各自上传的 `plugin-compliance.json`，核对报告的宿主提交、安装结果及 wheel 文件名和 SHA-256。两份报告都与待发布文件一致后，流程创建 GitHub Release 并附上该 wheel。
+4. **接入构建和发布**。使用模板生成的三个本地工作流。迁移存量仓库时一起复制下表文件，移除旧的重复标签触发器，保留插件自己的测试。无需在工作流里填写自己的仓库名。
+
+| 文件 | 职责 |
+| --- | --- |
+| `.github/workflows/ci.yml` | PR 和主开发分支运行构建、Windows 安装测试和双平台合规检查。`shadow` 仅报告规则诊断。 |
+| `.github/workflows/build-wheel.yml` | 本仓 CI 和发布共用的构建步骤。插件专属的前端打包、资源检查和回归测试放在这里。返回制品 ID 和发行包名。 |
+| `.github/workflows/publish.yml` | 解析宿主版本、执行双平台验收、核对报告、上传 PyPI，随后创建 GitHub Release。手动触发不会发布。 |
+
+## 首次配置 PyPI 发布
+
+1. 在新插件仓库根目录核实远端，在 **Settings → Secrets and variables → Actions → Variables** 添加仓库变量 `PUBLISH_OWNER_ID` 和 `PUBLISH_REPOSITORY_ID`。也可以用已登录 GitHub CLI 的 PowerShell 一次设置。以下命令只操作当前仓库，请先核对输出。
+
+   ```powershell
+   $repo = gh repo view --json nameWithOwner --jq .nameWithOwner
+   if ($LASTEXITCODE -ne 0) { throw "无法确定目标仓库" }
+   $ids = gh api "repos/$repo" | ConvertFrom-Json
+   if (-not $ids.id -or -not $ids.owner.id -or $ids.is_template) { throw "请在新插件仓库执行" }
+   $ids.full_name
+   gh variable set PUBLISH_OWNER_ID --repo $repo --body "$($ids.owner.id)"
+   gh variable set PUBLISH_REPOSITORY_ID --repo $repo --body "$($ids.id)"
+   ```
+
+   原地改名后两个 ID 保持不变。转移所有者或重新建仓后要重新核对。缺少变量、ID 不符或从官方模板仓库打标签时会阻止发布。
+2. 在 **Settings → Environments** 创建 `pypi` 环境，建议限制为受保护的发布标签。按 `pyproject.toml` 的 `project.name` 配置 [已有 PyPI 项目](https://pypi.org/manage/projects/) 的 **Manage → Publishing**，首次发行使用 [待用发布者](https://pypi.org/manage/account/publishing/)。选择 GitHub，填写仓库所有者、当前仓库名、`publish.yml` 和 `pypi`。只给上传作业授予 `id-token: write`，无需保存 PyPI Token。仓库改名后要同步更新 PyPI 绑定。
+3. 核对插件要求的宿主版本。`PUBLISH_HOST_TAG` 可指定 AUTO-MAS 已发布且满足依赖的标签，默认沿用 `v5.10.0-beta.2`。标签尚未发布或安装失败时阻止发布。若使用原生面板，确保构建产物同时进入源码包和 wheel。
+4. 在 Actions 手动运行 `publish.yml` 进行验收。默认验证发行宿主，勾选 `dev_host` 可用固定开发宿主演练。手动运行不验证 PyPI 授权。正式发布只接受指向默认分支已有提交、与发行版本完全一致的 `v<版本>` 标签。
+5. 发布时，Windows 安装测试和双平台合规检查复用同一宿主提交。两份报告的宿主、安装结果、wheel 文件名和 SHA-256 匹配后，可信发布作业按制品 ID 下载同批 wheel 和源码包并上传。GitHub Release 只附 wheel。若 PyPI 已成功、GitHub Release 失败，只重跑失败作业。
 
 ## 本地联调与验收
 

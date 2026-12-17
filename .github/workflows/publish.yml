@@ -1,10 +1,15 @@
-name: 插件合规验收与发布
+name: 插件验收与发布到 PyPI
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      dev_host:
+        description: 仅演练，使用 CI 的开发宿主提交（不上传）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,11 +25,30 @@ jobs:
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
+      - name: 校验发布仓库身份
+        if: github.event_name == 'push'
+        env:
+          OWNER_ID: ${{ vars.PUBLISH_OWNER_ID }}
+          REPO_ID: ${{ vars.PUBLISH_REPOSITORY_ID }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REPOSITORY_ID" == "1480994993" ]]; then
+            echo "::error::模板仓库仅用于演练，请从模板创建插件仓库后再发布"
+            exit 1
+          fi
+          if [[ "$GITHUB_REPOSITORY_OWNER_ID" != "$OWNER_ID" || "$GITHUB_REPOSITORY_ID" != "$REPO_ID" ]]; then
+            echo "::error::请在仓库 Actions Variables 核对 PUBLISH_OWNER_ID 和 PUBLISH_REPOSITORY_ID"
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: AUTO-MAS-Project/AUTO-MAS
           # 该发行标签未发布时，检出失败并阻断下游作业。
-          ref: refs/tags/v5.10.0-beta.2
+          ref: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.dev_host &&
+                '2ee887e539f6c434636da1567013d8b9b4a376b6' ||
+                format('refs/tags/{0}', vars.PUBLISH_HOST_TAG || 'v5.10.0-beta.2') }}
           persist-credentials: false
 
       - name: 记录发行宿主提交
@@ -39,7 +63,7 @@ jobs:
     uses: ./.github/workflows/build-wheel.yml
     with:
       host_ref: ${{ needs.resolve-release-host.outputs.sha }}
-      artifact_name: release-wheel
+      artifact_name: python-distributions
 
   compliance:
     # 作者发布前自检。市场维护方按固定规则和实际发行 wheel 的 SHA-256 复跑并签发证据。
@@ -47,29 +71,27 @@ jobs:
     needs: [resolve-release-host, build-wheel]
     permissions:
       contents: read
-    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@2ee887e539f6c434636da1567013d8b9b4a376b6
+    uses: AUTO-MAS-Project/AUTO-MAS/.github/workflows/plugin-compliance-wheel-reusable.yml@2ee887e539f6c434636da1567013d8b9b4a376b6 # 主仓 #2528
     with:
-      wheel_artifact_name: release-wheel
+      wheel_artifact_name: python-distributions
       expected_wheels: 1
       host_sha: ${{ needs.resolve-release-host.outputs.sha }}
       enforcement: enforce-new
-      release_mode: true
+      release_mode: ${{ github.event_name != 'workflow_dispatch' || !inputs.dev_host }}
 
-  publish-release:
-    permissions:
-      contents: write
-    name: 创建 GitHub Release 并附 wheel
+  verify:
+    name: 核对发行包与双平台合规报告
     needs:
       - resolve-release-host
       - build-wheel
       - compliance
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - name: 下载已通过合规验收的 wheel 产物
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-wheel
+          artifact-ids: ${{ needs.build-wheel.outputs.artifact_id }}
+          merge-multiple: true
           path: dist
 
       - name: 下载本次运行的分平台合规报告
@@ -93,6 +115,9 @@ jobs:
           from pathlib import Path
 
           [wheel] = Path("dist").glob("*.whl")
+          [sdist] = Path("dist").glob("*.tar.gz")
+          if set(Path("dist").iterdir()) != {wheel, sdist}:
+              raise SystemExit("发行目录只能包含一个 wheel 和一个源码包")
           with wheel.open("rb") as stream:
               digest = hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -137,6 +162,40 @@ jobs:
           print(f"{wheel.name} sha256={digest}")
           PY
 
+  publish:
+    name: 发布到 PyPI
+    needs: [build-wheel, verify]
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      github.repository_owner_id == vars.PUBLISH_OWNER_ID &&
+      github.repository_id == vars.PUBLISH_REPOSITORY_ID
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/${{ needs.build-wheel.outputs.package_name }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build-wheel.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+      - name: 使用 Trusted Publishing 上传
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  publish-release:
+    name: 创建 GitHub Release 并附 wheel
+    needs: [build-wheel, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.build-wheel.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
       - name: 发布 GitHub Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
