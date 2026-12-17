@@ -12,7 +12,7 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 keywords = ["auto-mas-plugin", "auto-mas-id:my_plugin"]
 dependencies = [
-    "auto-mas-core>=5.10.0b2,<6",
+    "auto-mas-core>=5.10.0b2.dev1,<6",
     "pydantic>=2,<3",
 ]
 
