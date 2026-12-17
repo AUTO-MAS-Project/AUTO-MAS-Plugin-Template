@@ -27,9 +27,11 @@ dev = [
     "ruff>=0.11",
 ]
 
+[tool.hatch.build]
+artifacts = ["src/my_plugin/ui/main.js", "src/my_plugin/ui/main.css"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/my_plugin"]
-artifacts = ["src/my_plugin/ui/main.js", "src/my_plugin/ui/main.css"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

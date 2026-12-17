@@ -1,7 +1,12 @@
-name: 构建并验证插件 wheel
+name: 构建并验证插件发行包
 
 on:
   workflow_call:
+    outputs:
+      artifact_id:
+        value: ${{ jobs.build.outputs.artifact_id }}
+      package_name:
+        value: ${{ jobs.build.outputs.package_name }}
     inputs:
       host_ref:
         description: 用于运行安装后冒烟的 AUTO-MAS 源码提交或发行标签
@@ -17,11 +22,21 @@ permissions:
 jobs:
   build:
     name: 检查源码并打包
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      package_name: ${{ steps.metadata.outputs.package_name }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+
+      - name: 确认发版提交已进入默认分支
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/$DEFAULT_BRANCH"
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         if: hashFiles('frontend/package.json') != ''
@@ -47,32 +62,49 @@ jobs:
           uvx ruff@0.16.8 check src tests
           uvx ruff@0.16.8 format --check src tests
 
-      - name: 构建 wheel
-        run: uv build --wheel --out-dir dist
+      - name: 构建并检查源码包和 wheel
+        run: |
+          uv build --out-dir dist
+          uvx twine@7.0.0 check --strict dist/*
 
-      - name: 确认发布标签与 wheel 版本一致
-        if: github.ref_type == 'tag'
+      - name: 核对发行包身份与发布标签
+        id: metadata
         shell: bash
         run: |
           uv run --no-project python - <<'PYCODE'
           import os
+          import tarfile
+          import tomllib
           from email.parser import BytesParser
           from pathlib import Path
           from zipfile import ZipFile
 
+          project = tomllib.loads(Path("pyproject.toml").read_text("utf-8"))["project"]
           [wheel] = Path("dist").glob("*.whl")
+          [sdist] = Path("dist").glob("*.tar.gz")
           with ZipFile(wheel) as archive:
-              [metadata] = [name for name in archive.namelist()
-                            if name.endswith(".dist-info/METADATA")]
-              version = BytesParser().parsebytes(archive.read(metadata))["Version"]
-          if not version or os.environ["GITHUB_REF_NAME"] != f"v{version}":
-              raise SystemExit(f"发布标签必须等于 v{version}（wheel 版本）")
+              [metadata] = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
+              wheel_info = BytesParser().parsebytes(archive.read(metadata))
+          with tarfile.open(sdist) as archive:
+              [metadata] = [p for p in archive.getnames() if p.count("/") == 1 and p.endswith("/PKG-INFO")]
+              source_info = BytesParser().parsebytes(archive.extractfile(metadata).read())
+          name, version = project["name"], project["version"]
+          for info in (source_info, wheel_info):
+              if (info["Name"], info["Version"]) != (name, version):
+                  raise SystemExit("源码包和 wheel 的发行名、版本必须与 pyproject.toml 一致")
+          if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != f"v{version}":
+              raise SystemExit(f"发布标签必须等于 v{version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"package_name={name}", file=output)
           PYCODE
 
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - id: upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ${{ inputs.artifact_name }}
-          path: dist/*.whl
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
