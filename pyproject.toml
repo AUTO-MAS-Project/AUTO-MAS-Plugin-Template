@@ -9,6 +9,7 @@ description = "AUTO-MAS 合规插件标准模板（含 v2 原生 UI、WebSocket 
 readme = "README.md"
 requires-python = ">=3.12"
 license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 keywords = ["auto-mas-plugin", "auto-mas-id:my_plugin"]
 dependencies = [
     "auto-mas-core>=5.10.0b2,<6",
