@@ -63,7 +63,9 @@
 
 使用 **Use this template** 创建公开仓库。名称采用 `auto-mas-plugin-<类别>-<名称>`，类别为 `game`、`script`、`tool` 或 `suite`，例如 `auto-mas-plugin-tool-example`。仓库名称和 PyPI 发行名分别管理。
 
-建仓时，`.github/workflows/init.yml` 向[仓库管理工作流](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager/actions/workflows/initialize.yml)提交当前仓库 ID。组织管理员需事先配置[初始化凭据](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager#组织维护者配置)。在管理端核对结果，以插件仓库变量 `REPOSITORY_INITIALIZED=true` 为准。创建后 24 小时内可在默认分支手动运行 `init.yml` 重试。组织外仓库、存量仓库无需复制或运行此工作流。
+建仓时，`.github/workflows/init.yml` 向[仓库管理工作流](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager/actions/workflows/initialize.yml)提交当前仓库 ID。组织管理员需事先配置[初始化凭据](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager#组织维护者配置)。管理端核验设置并写入 `REPOSITORY_INITIALIZED=true` 后，会在新仓库默认分支自动提交删除未改动的 `init.yml`，保留下面三个构建与发布工作流。模板仓库保留 `init.yml`，组织外仓库和存量仓库无需运行它。
+
+创建后 24 小时内，若尚未写入完成标记，可在插件默认分支手动运行 `init.yml`。若只有清理失败，在管理仓库重跑对应记录。已修改的 `init.yml` 会保留，请维护者自行核对。
 
 初始化会关闭 Issues、Wiki、Projects 和 Discussions，只允许 Squash，合并后删除来源分支。已初始化的插件跳过下文手动写入两个 ID 的步骤，直接核对 `pypi` 环境并配置 PyPI 可信发布者。
 
