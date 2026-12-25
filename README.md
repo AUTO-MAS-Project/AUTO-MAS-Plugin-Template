@@ -89,6 +89,7 @@
 | `.github/workflows/ci.yml` | PR 和主开发分支运行构建、Windows 安装测试和双平台合规检查。`shadow` 仅报告规则诊断。 |
 | `.github/workflows/build-wheel.yml` | 本仓 CI 和发布共用的构建步骤。插件专属的前端打包、资源检查和回归测试放在这里。返回制品 ID、发行包名与验收宿主列表。 |
 | `.github/workflows/publish.yml` | 执行双平台验收、核对报告、上传 PyPI，随后创建 GitHub Release。手动触发不会发布。 |
+| `.github/scripts/check_licenses.py` | 核对 wheel、源码包的 SPDX 表达式、许可证清单及原文。复制工作流时一起复制此脚本。 |
 
 ## 首次配置 PyPI 发布
 
@@ -142,3 +143,17 @@ Pop-Location
 ## 许可证
 
 [GNU Affero General Public License v3.0 或更高版本](LICENSE)（`AGPL-3.0-or-later`）。
+
+在 `pyproject.toml` 的 `[project]` 中用 `license` 声明实际适用的 SPDX 表达式，
+用 `license-files` 显式列出本项目根目录下的完整协议和声明。模板默认采用以下设置。
+
+```toml
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+```
+
+随包分发第三方素材时，核对素材本身的授权，记录来源、版本、提取或修改方式与署名。
+将所需协议、NOTICE 和图标声明加入清单。不同组件分别适用的许可用 `AND` 组合，
+可任选的许可用 `OR` 组合。单独安装的依赖不自动并入表达式。
+不要将协议正文、网址或 `{ file = "LICENSE" }` 写入 `license`。
+市场只展示可解析的 SPDX 表达式，缺失时留空。保留原文供使用者离线查阅。
