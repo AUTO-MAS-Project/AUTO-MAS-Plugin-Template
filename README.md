@@ -1,159 +1,234 @@
 <!-- auto-mas:i18n {"display_name_i18n": {"zh_CN": "示例插件模板", "en": "Example Plugin Template", "ja": "プラグインテンプレート"}, "description_i18n": {"zh_CN": "AUTO-MAS 合规插件标准脚手架（v2 UI + 框架 WS 转接 + CI/CD）", "en": "Standard compliant AUTO-MAS plugin scaffold (v2 UI + WS relay + CI/CD)", "ja": "AUTO-MAS 準拠プラグイン標準テンプレート（v2 UI・WS 中継・CI/CD）"}, "tags_i18n": {"zh_CN": ["模板", "示例"], "en": ["Template", "Example"], "ja": ["テンプレート", "サンプル"]}} -->
 
-# AUTO-MAS 插件标准模板（`AUTO-MAS-Plugin-Template`）
+# AUTO-MAS 插件开发模板
 
-本仓库是 AUTO-MAS 独立插件仓库的官方标准脚手架与 CI/CD 迁移真源，提供一期/二期插件合规示例和第三期 wheel 验收流程。
+这个示例插件有一个设置面板和一个只读接口。你可以在面板里关闭「启用示例功能」，再请求 `/api/plugin/my_plugin/status`，观察返回值从 `true` 变成 `false`。第一次开发插件，建议先用原名跑通这个例子，再换成自己的插件名。
 
-- **打包与入口规范**（`BASE-S01` ~ `BASE-S04`）：单顶层普通包、`auto-mas-plugin` / `auto-mas-id:<id>` 标签、`auto-mas-core` 兼容版本范围和显式导出 `PLUGIN`；旧协议号 `PLUGIN_API_VERSION` 已在第三期退场，模板示例与宿主 Check 均不再要求声明。
-- **调用边界与框架 WebSocket 转接**（`BASE-S05` ~ `BASE-S13`）：仅通过公开 SDK `auto_mas_core` 与宿主交互，使用 `self.ws_relay` 统一向界面发送带项目名、日期、正文与可选图片的完成/失败/报错通知，禁止私建 WebSocket 或直连宿主 `Publisher`。
-- **制品纯净度红线**（`BASE-S14`）：社区插件 wheel 禁止打包自编译原生二进制（`.exe`、`.dll`、`.pyd`、`.so`、`.dylib` 等）以及 PyArmor / JS Packer 等加壳、混淆代码；仅官方插件或市场维护者显式摘要白名单可豁免。
-- **原生 v2 UI 与统一样式契约**（`UI-S01` ~ `UI-S04`）：`panelApi: 2` 原生 Vue 模块，外部化 `globalThis.__AUTO_MAS_HOST__`，样式严格限定在 `@scope (.mas-plugin-root[data-plugin-id="<id>"])` 内，无 `iframe` 残留。
-- **开箱即用 CI/CD**：`ci.yml` 和 `publish.yml` 按打包后声明的 SDK 依赖选择验收宿主。可复用检查工作流和第三方 Action 固定到完整提交 SHA。
+[运行示例](#运行示例) · [动手改一个接口](#动手改一个接口) · [创建自己的插件](#创建自己的插件) · [开发与调试](#开发与调试) · [测试与打包](#测试与打包) · [发布与收录](#发布与收录)
 
-## 官方文档与契约参考
+## 运行示例
 
-开发和迁移插件前，建议先对照 AUTO-MAS 官方文档站与主仓契约文档：
+### 准备开发环境
 
-- **开发者文档站（`doc.auto-mas.top`）**
-  - [插件基础概览](https://doc.auto-mas.top/developer/plugins/fundamentals/)
-  - [插件开发与调试](https://doc.auto-mas.top/developer/plugins/fundamentals/develop.html)
-  - [运行机制与生命周期](https://doc.auto-mas.top/developer/plugins/fundamentals/runtime.html)
-  - [宿主能力与调用边界](https://doc.auto-mas.top/developer/plugins/fundamentals/host-capabilities.html)
-  - [服务注册与跨插件调用](https://doc.auto-mas.top/developer/plugins/fundamentals/service.html)
-  - [注册适配器（脚本 / 游戏）](https://doc.auto-mas.top/developer/plugins/fundamentals/register-adapters.html)
-  - [插件打包、元数据与发布指南](https://doc.auto-mas.top/developer/plugins/fundamentals/publish.html)
-  - [独立专项适配指南](https://doc.auto-mas.top/developer/plugins/script-adapters/) · [游戏适配指南](https://doc.auto-mas.top/developer/plugins/game-adapters/)
-- **主仓合规与契约规范（`AUTO-MAS/docs/plugin/`）**
-  - [后端契约与合规规则（`backend.md`）](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/backend.md)
-  - [原生 v2 UI 与样式作用域契约（`ui.md`）](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/ui.md)
-  - [宿主组件契约（`component-contracts.md`）](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/component-contracts.md)
-  - [测试、校验与发版说明（`testing-and-release.md`）](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/testing-and-release.md)
+按[主程序环境配置](https://doc.auto-mas.top/developer/getting-start/environment.html)准备好 AUTO-MAS 源码和依赖。宿主负责加载插件、保存配置和显示面板。运行示例无需配置 PyPI 或 GitHub Actions。
 
-## 合规触发时机与核心拦截规则
+下面使用 Windows 上的 PowerShell 7。主程序使用 Python 3.12、uv 和 Vite+（`vp`），示例面板使用 npm，模板 CI 使用 Node.js 22。注意两个 `frontend/` 目录各有自己的依赖。
 
-### 1. 触发时机与执行口径
+### 下载并构建面板
 
-| 触发场景 | 触发条件 / 入口 | 执行档位与口径 | 是否阻断发布 / 收录 |
-| --- | --- | --- | --- |
-| **本地开发自检** | 开发者本地运行 `scripts/plugin_compliance_check.py`（或源码开发态开启 `AUTO_MAS_DEV_COMPLIANCE=1`） | 按需选 `shadow` / `enforce-new` / `enforce-strict`，支持 `--run-runtime` | 仅本地自查，报告标为 `dev_local_untrusted` |
-| **PR / 分支 CI** | `.github/workflows/ci.yml`（PR `opened`/`synchronize`/`reopened`、推送 `main`/`master`/`dev`、手动触发） | 按声明选取最低和最高可用 SDK，双平台（Windows/Linux）`shadow` + `release_mode: false` | 规则诊断仅上报不拦 PR；工具故障、构建失败或产物缺失仍阻断 |
-| **发版与演练** | `.github/workflows/publish.yml`（推送 `v*` 标签或手动触发） | 按相同声明选择宿主，双平台 `enforce-new` + `release_mode: true`，并核对待发布 `.whl` SHA-256 与每个宿主的两份报告一致 | 检查失败时阻断 PyPI 和 GitHub Release。手动运行仅演练 |
-| **市场收录复跑** | `AUTO-MAS-Plugin-Index` 定时刷新 / 发现候选 / 手动重建 | 市场维护方用固定宿主提交对 PyPI 实际 `.whl` 按 SHA-256 独立复跑并产出市场合规证据 | **最终市场准入兜底**（不直接信任作者 CI 报告；社区违反 `BASE-S14` 或不可豁免红线拒收） |
-| **发行版客户端** | 桌面端用户正常安装、启动、升级 | **永远不运行合规扫描或校验合规报告**；仅校验版本兼容、环境完整性（`METADATA`/`RECORD`）、撤包状态与更新交接 | 不做合规拦截 |
-
-### 2. 核心规则与不可豁免红线
-
-- **打包、元数据与入口（`BASE-S01` ~ `BASE-S04`）**：单顶层普通包（`BASE-S01` 不可豁免）、`auto-mas-plugin` + `auto-mas-id:<id>` 与必填元数据（`BASE-S02` 不可豁免）、`auto-mas-core` 及宿主锁定依赖版本兼容（`BASE-S03`）、顶层显式导出 `PLUGIN` 入口（`BASE-S04`）。
-- **宿主边界、生命周期与通信（`BASE-S05` ~ `BASE-S13`）**：禁止直接导入 `app.*` 或跨插件私调实现（`BASE-S05` 不可豁免）、禁止绕过公开 SDK 边界/私有成员/未导出符号（`BASE-S06`、`BASE-S07`、`BASE-S09`、`BASE-S10`）、禁止私建 WebSocket 或直连宿主内部 WS 推送（`BASE-S08` 不可豁免，必须走 `self.ws_relay`）、规范使用宿主后台任务与生命周期钩子（`BASE-S11`、`BASE-S12`）、禁止破坏性全局补丁或违规进程控制（`BASE-S13` 不可豁免）。
-- **制品纯净度（`BASE-S14`，不可豁免）**：社区 wheel 禁止包含自编译原生二进制（`.exe`/`.dll`/`.pyd`/`.so`/`.dylib` 等）及 PyArmor / JS Packer 混淆产物；官方插件或维护者显式 `--allow-artifact SHA256 REASON` 白名单例外。
-- **原生 v2 UI 契约（`UI-S01` ~ `UI-S04`）**：禁止 v1/HTML/`iframe` 面板并校验 manifest 结构（`UI-S01` 不可豁免）、校验原生 Vue 模块导出与 `globalThis.__AUTO_MAS_HOST__` 外部化（`UI-S02`）、强制 CSS `@scope (.mas-plugin-root[data-plugin-id="<id>"])` 与样式边界（`UI-S03` 不可豁免）、校验声明式控件与资源引用完整性（`UI-S04`）。
-- **隔离运行期校验（`BASE-R01` ~ `BASE-R11`、`UI-R01`）**：开启 `--run-runtime` 时在隔离环境实测导入、`PLUGIN` 实例化、`on_enable`/`on_disable` 钩子、后台任务清理、配置/服务/HTTP/WS 注册与挂载前端资源归属。
-
-## 宿主版本
-
-## 如何选择验收宿主
-
-在 `pyproject.toml` 的 `project.dependencies` 中声明 `auto-mas-core` 版本。CI 从构建出的 wheel 读取实际依赖，按 PEP 440 匹配主仓的 `sdk/v*` 标签，固定本次运行的提交 SHA。插件升级 SDK 时只需调整依赖。工作流中固定的合规检查器提交与验收宿主分别管理。
-
-- 精确声明如 `auto-mas-core==5.10.0b2.dev2` 只匹配 `sdk/v5.10.0b2.dev2`。
-- 默认示例声明 `auto-mas-core>=5.10.0b2.dev1,<6`。范围声明选取可用标签中的最低和最高版本，只有一个匹配时仅运行一次。端点验收不覆盖每个中间版本。
-- 分支 CI、手动演练和 PyPI 发布共用同一套 SDK 匹配规则。插件可以依赖开发版 SDK（`.devN`）发包。找不到匹配标签、缺少有效版本约束或两个平台约束没有共同候选时，构建会失败。
-
-## 市场收录与客户端校验
-
-- 模板的 CI 和发版 T04 检查用于作者自检和防止发错包。申请市场收录时，由市场仓库维护方按固定规则版本获取实际发布的 `.whl`，按文件 SHA-256 统一复跑并签发市场合规证据。
-- 发行版客户端始终不核验合规报告，只做版本、环境完整性、撤包和交接核验。合规把关在市场收录和开发 / CI 阶段完成。
-- 市场拒收含自编译原生二进制（如 `.exe`、`.dll`、`.pyd`、`.so`）或加壳、混淆代码的社区插件。官方插件和维护者显式白名单列出的插件可例外。
-
-## 在 AUTO-MAS 组织内创建插件仓库
-
-使用 **Use this template** 创建公开仓库。名称采用 `auto-mas-plugin-<类别>-<名称>`，类别为 `game`、`script`、`tool` 或 `suite`，例如 `auto-mas-plugin-tool-example`。仓库名称和 PyPI 发行名分别管理。
-
-建仓时，`.github/workflows/init.yml` 向[仓库管理工作流](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager/actions/workflows/initialize.yml)提交当前仓库 ID。组织管理员需事先配置[初始化凭据](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager#组织维护者配置)。管理端核验设置并写入 `REPOSITORY_INITIALIZED=true` 后，会在新仓库默认分支自动提交删除未改动的 `init.yml`，保留下面三个构建与发布工作流。模板仓库保留 `init.yml`，组织外仓库和存量仓库无需运行它。
-
-创建后 24 小时内，若尚未写入完成标记，可在插件默认分支手动运行 `init.yml`。若只有清理失败，在管理仓库重跑对应记录。已修改的 `init.yml` 会保留，请维护者自行核对。
-
-初始化会关闭 Issues、Wiki、Projects 和 Discussions，只允许 Squash，合并后删除来源分支。已初始化的插件跳过下文手动写入两个 ID 的步骤，直接核对 `pypi` 环境并配置 PyPI 可信发布者。
-
-## 快速启用清单（新建插件或存量迁移）
-
-1. **替换插件标识**：全局替换 `my_plugin`（导入名与 `auto-mas-id`）、`auto-mas-my-plugin`（PyPI 分发名）和 `MyPlugin`（插件类名）。
-2. **更新元数据**：修改 `pyproject.toml` 中的 `urls`（`Homepage`、`Repository`、`Changelog`）与 `README.md` 顶部的 `<!-- auto-mas:i18n {...} -->`。
-3. **调整 UI 方案**：
-   - 如仅需纯声明式配置页，可删除 `frontend/` 与 `src/<pkg>/ui/`；
-   - 如需自定义面板，编辑 `frontend/src/`，在 `frontend/` 下执行 `npm ci` 和 `npm run build` 后再构建 wheel（不要直接编辑生成的 JS/CSS），自定义控件按 `@auto-mas/controls` 的 `createCustomControl` 接入。
-4. **接入构建和发布**。使用以下三个构建与发布工作流。迁移存量仓库时一起复制下表文件，移除旧的重复标签触发器，保留插件自己的测试。无需在工作流里填写自己的仓库名。
-
-| 文件 | 职责 |
-| --- | --- |
-| `.github/workflows/ci.yml` | PR 和主开发分支运行构建、Windows 安装测试和双平台合规检查。`shadow` 仅报告规则诊断。 |
-| `.github/workflows/build-wheel.yml` | 本仓 CI 和发布共用的构建步骤。插件专属的前端打包、资源检查和回归测试放在这里。返回制品 ID、发行包名与验收宿主列表。 |
-| `.github/workflows/publish.yml` | 执行双平台验收、核对报告、上传 PyPI，随后创建 GitHub Release。手动触发不会发布。 |
-| `.github/scripts/check_licenses.py` | 核对 wheel、源码包的 SPDX 表达式、许可证清单及原文。复制工作流时一起复制此脚本。 |
-
-## 首次配置 PyPI 发布
-
-1. 在新插件仓库根目录核实远端，在 **Settings → Secrets and variables → Actions → Variables** 添加仓库变量 `PUBLISH_OWNER_ID` 和 `PUBLISH_REPOSITORY_ID`。也可以用已登录 GitHub CLI 的 PowerShell 一次设置。以下命令只操作当前仓库，请先核对输出。
-
-   ```powershell
-   $repo = gh repo view --json nameWithOwner --jq .nameWithOwner
-   if ($LASTEXITCODE -ne 0) { throw "无法确定目标仓库" }
-   $ids = gh api "repos/$repo" | ConvertFrom-Json
-   if (-not $ids.id -or -not $ids.owner.id -or $ids.is_template) { throw "请在新插件仓库执行" }
-   $ids.full_name
-   gh variable set PUBLISH_OWNER_ID --repo $repo --body "$($ids.owner.id)"
-   gh variable set PUBLISH_REPOSITORY_ID --repo $repo --body "$($ids.id)"
-   ```
-
-   原地改名后两个 ID 保持不变。转移所有者或重新建仓后要重新核对。缺少变量、ID 不符或从官方模板仓库打标签时会阻止发布。
-2. 在 **Settings → Environments** 创建 `pypi` 环境，建议限制为受保护的发布标签。按 `pyproject.toml` 的 `project.name` 配置 [已有 PyPI 项目](https://pypi.org/manage/projects/) 的 **Manage → Publishing**，首次发行使用 [待用发布者](https://pypi.org/manage/account/publishing/)。选择 GitHub，填写仓库所有者、当前仓库名、`publish.yml` 和 `pypi`。只给上传作业授予 `id-token: write`，无需保存 PyPI Token。仓库改名后要同步更新 PyPI 绑定。
-3. 核对 SDK 声明能否匹配主仓的 `sdk/v*` 标签。若使用原生面板，确保构建产物同时进入源码包和 wheel。
-4. 在 Actions 手动运行 `publish.yml` 进行验收。手动运行不上传、不验证 PyPI 授权。正式发布只接受指向默认分支已有提交、与插件发行版本完全一致的 `v<版本>` 标签。
-5. 发布时，Windows 安装测试和双平台合规检查共用同一批宿主提交。每个宿主的两份报告的宿主、安装结果、wheel 文件名和 SHA-256 匹配后，可信发布作业按制品 ID 下载同批 wheel 和源码包并上传。GitHub Release 只附 wheel。若 PyPI 已成功、GitHub Release 失败，只重跑失败作业。
-
-## 本地联调与验收
+在 **AUTO-MAS 主仓根目录** 执行。只想试用可以直接克隆模板。准备独立开发时，先在 GitHub 上用 [Use this template](https://github.com/AUTO-MAS-Project/AUTO-MAS-Plugin-Template/generate) 创建仓库，把命令里的地址换成新仓库地址。
 
 ```powershell
-# 有原生面板时先构建，否则 wheel 不会有生成资源
-Push-Location frontend
-npm ci
-npm run typecheck
-npm run build
-npm test
+git clone https://github.com/AUTO-MAS-Project/AUTO-MAS-Plugin-Template.git plugins/my_plugin
+Push-Location plugins/my_plugin
+npm --prefix frontend ci
+npm --prefix frontend run build
 Pop-Location
+```
+
+构建后应当看到 `plugins/my_plugin/src/my_plugin/ui/main.js` 和 `main.css`。外层 `plugins/my_plugin/` 是插件仓库根目录，内层 `src/my_plugin/` 是 Python 导入包。
+
+### 启用并读回配置
+
+1. 在 **主仓根目录** 运行下面的命令，同时启动桌面端和后端。已有宿主在运行时，首次放入源码后重启后端。
+
+   ```powershell
+   Set-Location frontend
+   vp run dev:fullstack
+   ```
+
+2. 在「插件中心」找到「示例插件模板」，确认来源为本地源码，启用插件。另开一个 PowerShell 窗口，请求状态接口。开发后端默认使用 `36164` 端口，端口有调整时以启动日志为准。
+
+   ```powershell
+   $StatusUrl = 'http://127.0.0.1:36164/api/plugin/my_plugin/status'
+   Invoke-RestMethod $StatusUrl
+   ```
+
+3. 首次使用默认配置时，`enabled` 应为 `True`。在插件设置中关闭「启用示例功能」，点击「保存设置」，再次运行 `Invoke-RestMethod $StatusUrl`，此时 `enabled` 应为 `False`。重启后端再读一次，可以检查设置是否保存到了磁盘。
+
+「启用示例功能」只控制 `general.enabled`。请保持插件中心的插件开关打开，停用插件会同时卸下接口。
+
+## 动手改一个接口
+
+让状态接口多返回一个「通知项目名」。打开 [src/my_plugin/plugin.py](src/my_plugin/plugin.py)，找到 `MyPlugin` 末尾的 `api_status`，保留装饰器，把方法改为下面这样。
+
+```python
+    @plugin_route("/status", methods=["GET"])
+    async def api_status(self) -> dict[str, Any]:
+        return {**self.get_status(), "project_label": self._project_label()}
+```
+
+保存 Python 文件，在插件中心重载插件。把「通知项目名」改为 `每日签到` 并保存，再运行 `Invoke-RestMethod $StatusUrl | ConvertTo-Json`。沿用上一步的开关状态时，应看到以下结果。
+
+```json
+{
+  "plugin": "my_plugin",
+  "enabled": false,
+  "project_label": "每日签到"
+}
+```
+
+这次修改只扩展 HTTP 响应。其他插件通过服务 `my_plugin.status` 调用的是 `get_status()`，仍然只会收到 `plugin` 和 `enabled`。如果两边都需要新字段，可以把字段加到 `get_status()` 中，让 `api_status()` 继续返回 `self.get_status()`。
+
+## 创建自己的插件
+
+以通知工具 `daily_notice` 为例。停止宿主，先在主仓的 `plugins/` 下把项目目录改为 `daily_notice/`，再进入插件仓库完成以下修改。维护已有插件时沿用原有身份，跳过改名。
+
+| 要改的内容 | 模板值 → 示例值 | 需要核对的位置 |
+| --- | --- | --- |
+| Python 包目录 | `src/my_plugin/` → `src/daily_notice/` | 手动重命名目录，文本替换不会移动文件 |
+| 插件 ID 和导入名 | `my_plugin` → `daily_notice` | 全仓替换，覆盖 `auto-mas-id:`、Hatch 打包路径、服务名、翻译键、构建脚本、CSS 作用域和测试 |
+| PyPI 发行名 | `auto-mas-my-plugin` → `auto-mas-daily-notice` | [pyproject.toml](pyproject.toml) 的 `project.name`，同步检查前端包名与锁文件 |
+| Python 类名前缀 | `MyPlugin` → `DailyNotice` | 插件类、配置类、导入和测试，包入口仍须导出 `PLUGIN` |
+| 展示名称与简介 | 示例插件模板 → 每日通知 | 本文首行的 `auto-mas:i18n`、`project.description`、包内 `i18n/*.json` 和示例默认值 `My Plugin` |
+
+保留 `auto-mas-plugin` 关键词和唯一的 `auto-mas-id:daily_notice`。更新 `project.urls`、版本、[更新日志](CHANGELOG.md)和许可证。发布前将本文正文换成插件自己的用途、安装步骤、配置说明和反馈渠道，保留顶部市场元数据。
+
+重新构建面板并重启宿主。用新地址 `/api/plugin/daily_notice/status` 重做读回检查。下面的路径均相对于 **插件仓库根目录**，使用模板原名。
+
+## 开发与调试
+
+### 从哪里开始改
+
+| 目标 | 从这里开始 |
+| --- | --- |
+| 找插件入口 | [`__init__.py`](src/my_plugin/__init__.py) 将 `MyPlugin` 类导出为 `PLUGIN`，由宿主创建实例 |
+| 初始化和清理资源 | 在 [plugin.py](src/my_plugin/plugin.py) 的 `on_enable()` 获取资源，在 `on_disable()` 释放。后台任务交给 `self.background_tasks` 管理，启用中途失败也要清理已取得的资源 |
+| 新增配置 | 在 `MyPluginGeneralGroup` 按照 `project_label` 声明字段、默认值和翻译键。`MyPluginConfig.general` 挂载这个分组，插件通过 `self.config.general` 读取 |
+| 修改界面文案 | 同步更新 [i18n](src/my_plugin/i18n) 中的中文、英文和日文文件。三个文件的键要一致 |
+| 提供接口或服务 | 前端请求使用 `@plugin_route`。跨插件调用使用 `provides_services`，调用方用 `requires` 声明必需服务、`wants` 声明可选服务，并处理缺失情况 |
+| 发送通知 | 在业务逻辑中调用 `await self.notify_task_completed("签到完成")`。失败和报错分别参考 `notify_task_failed`、`notify_brief_error`。这三个方法通过 `self.ws_relay` 转发，模板不会自动触发通知 |
+
+### 选择设置界面
+
+**只需要普通配置项**时，可以移除 `frontend/` 和 `src/my_plugin/ui/`，同时清理 `pyproject.toml` 中对应的 `tool.hatch.build.artifacts`。保留配置类和翻译文件，使用宿主生成的配置页。后续可跳过 npm 步骤。
+
+**希望自己安排布局和交互**时，保留 [面板清单](src/my_plugin/ui/manifest.json) 和 [Vue 入口](frontend/src/entries/main.ts)。以「通知项目名」为例，面板从 `panel.values.value.general.project_label` 读取值，编辑时保存在本地，点击保存后用 `panel.saveConfig(changes, 'commit')` 提交变更。新增字段时，要同时接入读取、编辑、变更判断和提交逻辑。
+
+宿主可能先回显草稿。判断保存是否成功要检查返回的 `ok`，并用 `configRevision` 区分后续刷新。保存失败后的重试和草稿处理可参考[面板测试](frontend/tests/panel.test.mjs)。
+
+[构建脚本](frontend/build.mjs)复用宿主提供的 Vue、Ant Design Vue 和 `@auto-mas/*` 模块。样式写在 [main.css](frontend/src/styles/main.css) 的插件 `@scope` 内。修改前端后运行 `npm --prefix frontend run build`，再重载插件并重新打开面板。直接修改 `ui/` 下生成的 JS 和 CSS 会在下次构建时丢失。
+
+### 常见问题
+
+| 现象 | 先检查什么 |
+| --- | --- |
+| 插件中心找不到插件 | 确认 `plugins/my_plugin/pyproject.toml` 与 `src/` 同级，包内有 `__init__.py`。重启后端，查看主仓 `debug/app.log` 中的加载错误 |
+| 状态接口返回 404 | 检查插件是否启用，路径使用单数 `/api/plugin/<插件 ID>/status`。改名后更新终端中的 `$StatusUrl` |
+| 修改 Python 后仍是旧结果 | 在插件中心重载，核对当前插件来源。修改 `dependencies` 后重启后端，让宿主重新解析依赖 |
+| 修改面板后没有变化 | 检查构建输出目录是否对应新包名，清单引用的资源是否存在，CSS 的 `data-plugin-id` 是否仍是旧 ID |
+| 安装发行包后仍运行源码 | 同 ID 源码优先。停止后端，将同 ID 项目移出 `plugins/` 扫描范围，重启后再核对安装来源 |
+
+## 测试与打包
+
+在插件仓库根目录运行。首次构建或锁文件变更后先执行 `npm --prefix frontend ci`。以下命令用临时目录保存本次构建结果，避免误测上次留下的 wheel。
+
+```powershell
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend test
 
 uvx ruff@0.16.8 check src tests
-uv build --wheel
+uvx ruff@0.16.8 format --check src tests
+$Dist = Join-Path $env:TEMP ("mas-dist-" + [guid]::NewGuid())
+uv build --out-dir $Dist
+uv run --no-project --with packaging==25.0 python .github/scripts/check_licenses.py . $Dist
+```
 
-# 将本地宿主检出到 .github/workflows/ci.yml 中 host_sha 指定的提交。
-$HostRoot = (Resolve-Path ../AUTO-MAS).Path
-uv sync --locked --group dev --project $HostRoot
+<details>
+<summary>在 Windows 本地用宿主 SDK 测试刚构建的 wheel</summary>
+
+继续使用上面的 PowerShell 窗口。下面假设插件放在主仓 `plugins/` 下，主仓已完成 `uv sync --locked --group dev`。若独立存放，把 `$HostRoot` 换成目标主仓的绝对路径。插件新增第三方依赖后，确认测试环境也有这些依赖。这里把 wheel 安装到临时目录，不改动宿主的虚拟环境。
+
+```powershell
+$HostRoot = (Resolve-Path ../..).Path
 $Python = Join-Path $HostRoot '.venv/Scripts/python.exe'
-uv pip install --no-deps --python $Python (Get-ChildItem dist/*.whl | Select-Object -First 1).FullName
-$env:PYTHONPATH = ($HostRoot, (Join-Path $HostRoot 'plugins/auto_mas_core/src')) -join [IO.Path]::PathSeparator
-uv run --project $HostRoot --frozen --no-sync python -m pytest tests -q
-
-# 按 PR 流水线的源码口径执行宿主 Check。
-$Wheel = (Get-ChildItem dist/*.whl | Select-Object -First 1).FullName
-Push-Location $HostRoot
-uv run --no-sync python scripts/plugin_compliance_check.py $Wheel --mode pr-ci --candidate-origin community --enforcement shadow --select-platform-wheels --install-deps --expected-wheels 1 --require-non-empty --json
-Pop-Location
+$Sdk = Join-Path $HostRoot 'plugins/auto_mas_core/src'
+$Wheels = @(Get-ChildItem -LiteralPath $Dist -Filter '*.whl' -File)
+if ($Wheels.Count -ne 1) { throw '请确认本次只生成了一个 wheel' }
+$Site = Join-Path $Dist 'installed'
+uv pip install --python $Python --no-deps --target $Site $Wheels[0].FullName
+if ($LASTEXITCODE) { throw 'wheel 安装失败' }
+$OldPath = $env:PYTHONPATH
+try {
+    $env:PYTHONPATH = ($Site, $HostRoot, $Sdk) -join [IO.Path]::PathSeparator
+    & $Python -m pytest tests -q
+} finally {
+    $env:PYTHONPATH = $OldPath
+}
 ```
 
-## 许可证
+[安装后测试](tests/test_plugin_smoke.py)核对发行元数据、包内资源、翻译键和通知转发。通知接收端使用测试替身。验收已发布版本时，另行移走同 ID 源码，在插件中心安装并启用发行包，重启后再检查来源、配置和主要功能。
 
-[GNU Affero General Public License v3.0 或更高版本](LICENSE)（`AGPL-3.0-or-later`）。
+</details>
 
-在 `pyproject.toml` 的 `[project]` 中用 `license` 声明实际适用的 SPDX 表达式，
-用 `license-files` 显式列出本项目根目录下的完整协议和声明。模板默认采用以下设置。
+<details>
+<summary>用主仓检查器做本地静态检查</summary>
 
-```toml
-license = "AGPL-3.0-or-later"
-license-files = ["LICENSE"]
+沿用上方安装后测试中的变量，在插件仓库根目录运行以下命令。
+
+```powershell
+& $Python (Join-Path $HostRoot 'scripts/plugin_compliance_check.py') $Wheels[0].FullName --shadow --require-non-empty
 ```
 
-随包分发第三方素材时，核对素材本身的授权，记录来源、版本、提取或修改方式与署名。
-将所需协议、NOTICE 和图标声明加入清单。不同组件分别适用的许可用 `AND` 组合，
-可任选的许可用 `OR` 组合。单独安装的依赖不自动并入表达式。
-不要将协议正文、网址或 `{ file = "LICENSE" }` 写入 `license`。
-市场只展示可解析的 SPDX 表达式，缺失时留空。保留原文供使用者离线查阅。
+`shadow` 会列出规则诊断，即使退出码为零也要查看报告。这里仅检查本次 wheel 的静态内容。发布演练还会验证安装结果和双平台报告。
+
+</details>
+
+### 选择兼容的 SDK
+
+查看主仓 `plugins/auto_mas_core/pyproject.toml` 中的 `project.version`，按实际验证过的版本填写插件 `dependencies`。主程序版本和 SDK 版本分别维护。
+
+- 精确声明如 `auto-mas-core==5.10.0b2.dev2`，对应主仓标签 `sdk/v5.10.0b2.dev2`。允许依赖开发版 SDK 发布。
+- 模板默认声明 `auto-mas-core>=5.10.0b2.dev1,<6`。CI 从 wheel 读取约束，选取 Windows 和 Linux 都满足的最低、最高 SDK 标签。只有一个候选就只跑一次，没有候选则构建失败。通过两端检查无法保证所有中间版本都兼容。
+- 复现 CI 时，在 [build-wheel.yml](.github/workflows/build-wheel.yml) 的「按发行包中的 auto-mas-core 声明选择 SDK 标签」步骤日志中查找「验收宿主」，用对应 SHA 单独检出主仓。`ci.yml` 中固定的工作流提交只指定检查器。
+
+## 发布与收录
+
+### 首次配置
+
+1. 在插件仓库的 **Settings → Secrets and variables → Actions → Variables** 中，将 `PUBLISH_OWNER_ID` 和 `PUBLISH_REPOSITORY_ID` 分别设为所有者和仓库的数字 ID。可在插件仓库根目录用已登录的 GitHub CLI 查询。组织已自动初始化的仓库只需核对。
+
+   ```powershell
+   $Repo = gh repo view --json nameWithOwner --jq .nameWithOwner
+   gh api "repos/$Repo" --jq '{repository: .full_name, PUBLISH_OWNER_ID: .owner.id, PUBLISH_REPOSITORY_ID: .id}'
+   ```
+
+2. 在 **Settings → Environments** 创建 `pypi` 环境，建议仅允许受保护的发布标签。到 PyPI 配置[首次发行的待用发布者](https://pypi.org/manage/account/publishing/)或[已有项目](https://pypi.org/manage/projects/)的 **Manage → Publishing**。选择 GitHub，填写仓库所有者、仓库名、`publish.yml` 和环境名 `pypi`，项目名对应 `project.name`。无需保存 PyPI Token。
+3. 在 Actions 手动运行 [publish.yml](.github/workflows/publish.yml) 演练。手动运行会检查发行文件和双平台报告，不会上传、创建 Release 或验证 PyPI 授权。
+
+仓库改名后同步更新 PyPI 绑定。转移所有者或重建仓库后重新核对两个 ID。模板仓库本身只允许演练。
+
+<details>
+<summary>AUTO-MAS 组织内建仓和存量仓库迁移</summary>
+
+组织内通过 **Use this template** 创建公开仓库，名称为 `auto-mas-plugin-<类别>-<名称>`，类别可选 `game`、`script`、`tool`、`suite`。仓库名与 PyPI 发行名分别管理。
+
+[init.yml](https://github.com/AUTO-MAS-Project/AUTO-MAS-Plugin-Template/blob/main/.github/workflows/init.yml) 向[组织管理工作流](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager/actions/workflows/initialize.yml)提交仓库 ID。管理员需先配置[初始化凭据](https://github.com/AUTO-MAS-Project/AUTO-MAS-Repository-Manager#组织维护者配置)。初始化会关闭 Issues、Wiki、Projects 和 Discussions，只允许 Squash 合并并自动删除来源分支。完成后写入 `REPOSITORY_INITIALIZED=true`，自动移除未改动的 `init.yml`。
+
+建仓 24 小时内未见标记，可在默认分支手动运行 `init.yml`。若只有清理失败，在管理仓库重跑对应记录。组织外和存量仓库无需初始化。
+
+迁移已有插件时，一起复制 [ci.yml](.github/workflows/ci.yml)、[build-wheel.yml](.github/workflows/build-wheel.yml)、[publish.yml](.github/workflows/publish.yml) 和 [check_licenses.py](.github/scripts/check_licenses.py)。保留插件自己的测试，在构建工作流接入专属步骤，移除旧的重复发版触发器。
+
+</details>
+
+### 发布一个版本
+
+1. 更新 `project.version`、依赖、市场展示信息和更新日志。确认 CI 通过，检查 `shadow` 模式下仅报告的合规问题。
+2. 从默认分支已合入的提交推送与版本完全一致的标签。例如 `project.version` 为 `0.1.0` 时使用 `v0.1.0`。
+3. 发布工作流在每个验收宿主上检查 Windows 和 Linux 报告，核对安装结果、文件名与 SHA-256，再把同一批 wheel 和源码包上传 PyPI，随后创建附带 wheel 的 GitHub Release。若只有 Release 失败，重跑失败作业即可。
+
+市场维护方会对 PyPI 实际发布的 wheel 独立复查。发布成功后，可按[打包与发布指南](https://doc.auto-mas.top/developer/plugins/fundamentals/publish.html)核对市场收录和展示信息。
+
+### 发布前检查
+
+- **入口与调用**。只打包一个普通顶层 Python 包，通过 `auto_mas_core` 公开接口调用宿主。避免导入 `app.*`、直接访问其他插件实例或自行建立 WebSocket 推送通道。
+- **面板与资源**。自定义面板使用 `panelApi: 2`，复用宿主组件，样式限定在插件作用域内。确认构建出的 JS、CSS、清单和翻译文件都进入发行包。
+- **发行内容**。社区插件 wheel 禁止包含自编译原生二进制或加壳、混淆代码。官方插件及市场维护者显式批准的摘要白名单例外。
+- **许可证**。模板采用 [GNU AGPL v3.0 或更高版本](LICENSE)。在 `project.license` 填写实际适用的 SPDX 表达式，`license-files` 列出根目录 `LICENSE` 及随包分发的协议和声明。使用第三方素材时记录来源、版本、修改和署名，核对源码包和 wheel 内的原文。
+
+## 延伸阅读
+
+- [源码开发与重载](https://doc.auto-mas.top/developer/plugins/fundamentals/develop.html) · [生命周期](https://doc.auto-mas.top/developer/plugins/fundamentals/runtime.html) · [声明服务和接口](https://doc.auto-mas.top/developer/plugins/fundamentals/service.html) · [调用宿主能力](https://doc.auto-mas.top/developer/plugins/fundamentals/host-capabilities.html)
+- [面板与样式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/ui.md) · [宿主组件](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/component-contracts.md) · [合规规则](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/backend.md) · [测试与验收](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/testing-and-release.md)
+- [注册适配器](https://doc.auto-mas.top/developer/plugins/fundamentals/register-adapters.html) · [托管适配](https://doc.auto-mas.top/developer/plugins/script-adapters/) · [游戏适配](https://doc.auto-mas.top/developer/plugins/game-adapters.html)
