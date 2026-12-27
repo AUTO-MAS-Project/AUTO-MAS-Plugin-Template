@@ -96,5 +96,5 @@ class MyPlugin(BasePlugin):
 
     @plugin_route("/status", methods=["GET"])
     async def api_status(self) -> dict[str, Any]:
-        """挂载在 /api/plugins/my_plugin/status 的只读接口示例。"""
+        """挂载在 /api/plugin/my_plugin/status 的只读接口示例。"""
         return self.get_status()
