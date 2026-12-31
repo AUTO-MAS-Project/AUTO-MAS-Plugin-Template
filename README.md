@@ -82,7 +82,7 @@ Pop-Location
 | Python 类名前缀 | `MyPlugin` → `DailyNotice` | 插件类、配置类、导入和测试，包入口仍须导出 `PLUGIN` |
 | 展示名称与简介 | 示例插件模板 → 每日通知 | 本文首行的 `auto-mas:i18n`、`project.description`、包内 `i18n/*.json` 和示例默认值 `My Plugin` |
 
-保留 `auto-mas-plugin` 关键词和唯一的 `auto-mas-id:daily_notice`。更新 `project.urls`、版本、[更新日志](CHANGELOG.md)和许可证。发布前将本文正文换成插件自己的用途、安装步骤、配置说明和反馈渠道，保留顶部市场元数据。
+保留 `auto-mas-plugin` 关键词和唯一的 `auto-mas-id:daily_notice`。更新 `project.urls` 和许可证；从空的[更新日志](CHANGELOG.md)起步，首次发版按[碎片说明](changelog.d/README.md)收录。发布前将本文正文换成插件自己的用途、安装步骤、配置说明和反馈渠道，保留顶部市场元数据。
 
 重新构建面板并重启宿主。用新地址 `/api/plugin/daily_notice/status` 重做读回检查。下面的路径均相对于 **插件仓库根目录**，使用模板原名。
 
@@ -232,3 +232,10 @@ try {
 - [源码开发与重载](https://doc.auto-mas.top/developer/plugins/fundamentals/develop.html) · [生命周期](https://doc.auto-mas.top/developer/plugins/fundamentals/runtime.html) · [声明服务和接口](https://doc.auto-mas.top/developer/plugins/fundamentals/service.html) · [调用宿主能力](https://doc.auto-mas.top/developer/plugins/fundamentals/host-capabilities.html)
 - [面板与样式](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/ui.md) · [宿主组件](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/component-contracts.md) · [合规规则](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/backend.md) · [测试与验收](https://github.com/AUTO-MAS-Project/AUTO-MAS/blob/dev/docs/plugin/testing-and-release.md)
 - [注册适配器](https://doc.auto-mas.top/developer/plugins/fundamentals/register-adapters.html) · [托管适配](https://doc.auto-mas.top/developer/plugins/script-adapters/) · [游戏适配](https://doc.auto-mas.top/developer/plugins/game-adapters.html)
+
+## 维护更新日志
+
+用户可见改动请新增一个 [`changelog.d/` 碎片](changelog.d/README.md)，日常 PR 不改版本号和根日志。
+发版 PR 由维护者标记 `release` 后按现有版本约定运行 `python scripts/changelog.py collect`；标签本身不发布版本。
+
+[模板自身的历史与未发布记录](docs/template-history.md)单独保留，不算作新插件的发布历史。
